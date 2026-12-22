@@ -85,7 +85,7 @@ def restore_default_dataset():
     """Restore the original packaged invoices and their existing analysis results."""
     invoices_path = os.path.join(ROOT_DIR, "data", "gst_invoices.csv")
     ensemble_path = os.path.join(ROOT_DIR, "results", "ensemble_results.csv")
-    invoice_records = pd.read_csv(invoices_path)
+    invoice_records = pd.read_csv(invoices_path, dtype={"hsn_code": str})
     analysis_records = pd.read_csv(ensemble_path)
     replace_active_dataset(invoice_records, analysis_records)
 
