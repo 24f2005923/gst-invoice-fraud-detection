@@ -200,19 +200,19 @@ def compute_consistency_features(df: pd.DataFrame) -> pd.DataFrame:
 #  SECTION 3 – Date Features
 # =============================================================================
 
-def compute_date_features(df: pd.DataFrame) -> pd.DataFrame:
+def compute_date_features(df: pd.DataFrame, cutoff=DATASET_END) -> pd.DataFrame:
     """Derive date-based features."""
     print("[3/6] Computing date-based features ...")
 
     df = df.copy()
 
     # ── Future date flag ──────────────────────────────────────────────────────
-    # 1 if invoice date is after the allowed dataset end date, else 0
-    df["future_date_flag"] = (df["invoice_date"] > DATASET_END).astype(int)
+    # 1 if invoice date is after the cutoff date, else 0
+    df["future_date_flag"] = (df["invoice_date"] > cutoff).astype(int)
 
-    # How many days beyond the allowed end date?
+    # How many days beyond the cutoff?
     df["days_beyond_allowed_end"] = (
-        (df["invoice_date"] - DATASET_END).dt.days.clip(lower=0)
+        (df["invoice_date"] - cutoff).dt.days.clip(lower=0)
     )
 
     # Invoice month (1-12) -- useful as a frequency context feature
