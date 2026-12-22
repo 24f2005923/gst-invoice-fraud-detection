@@ -14,7 +14,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
-from flask import Flask, render_template, jsonify, request
+from flask import Flask, render_template, jsonify, request, session, redirect, url_for
 from config import Config
 from database.database import init_db
 
@@ -24,6 +24,9 @@ from routes.invoice_routes import invoice_bp
 from routes.report_routes import report_bp
 from routes.upload_routes import upload_bp
 from routes.supplier_routes import supplier_bp
+
+# Endpoints that can be opened without logging in
+PUBLIC_ENDPOINTS = {"dashboard.login_view", "static"}
 
 
 def create_app(config_class=Config):
@@ -42,6 +45,20 @@ def create_app(config_class=Config):
     app.register_blueprint(upload_bp)
     app.register_blueprint(supplier_bp)
 
+    # ── Authentication ───────────────────────────────────────────────────────
+    @app.before_request
+    def require_login():
+        """Block every page and API unless the user has logged in."""
+        if request.endpoint in PUBLIC_ENDPOINTS or session.get("logged_in"):
+            return None
+        if request.path.startswith("/api/"):
+            return jsonify({
+                "status": "error",
+                "code": 401,
+                "message": "Login required."
+            }), 401
+        return redirect(url_for("dashboard.login_view"))
+
     # ── Context Processors ───────────────────────────────────────────────────
     @app.context_processor
     def inject_globals():
@@ -50,7 +67,6 @@ def create_app(config_class=Config):
             "app_title": "GSTGuard AI — Intelligent GST Invoice Risk & MSME Compliance Platform",
             "active_endpoint": request.endpoint or ""
         }
-
 
     # ── Error Handlers ───────────────────────────────────────────────────────
     @app.errorhandler(404)
@@ -88,4 +104,5 @@ app = create_app()
 
 if __name__ == "__main__":
     print("[APP] Starting GST Fraud Detection System on http://127.0.0.1:5000 ...")
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    debug = os.environ.get("FLASK_DEBUG") == "1"
+    app.run(host="127.0.0.1", port=5000, debug=debug)
