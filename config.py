@@ -10,7 +10,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 class Config:
     # Flask Security
-    SECRET_KEY = os.environ.get("SECRET_KEY", "gst-fraud-detection-secret-key-2026")
+    SECRET_KEY = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
     
     # SQLite Database Configuration
     DB_NAME = "gst_fraud.db"
