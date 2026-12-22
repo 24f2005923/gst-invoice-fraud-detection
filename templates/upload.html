@@ -26,7 +26,13 @@
   <div class="col-12 col-lg-7">
 
     <!-- Alert Container (initially hidden) -->
-    <div id="upload-alert-container" class="mb-3" aria-live="polite"></div>
+       <div id="upload-alert-container" class="mb-3" aria-live="polite"></div>
+
+    <!-- paste here -->
+    <form method="post" action="{{ url_for('dashboard.reset_demo') }}" class="mb-3"
+          onsubmit="return confirm('Replace current data with the demo data?')">
+      <button type="submit" class="btn btn-outline-secondary btn-sm">Reset demo data</button>
+    </form>
 
     <!-- Upload Card -->
     <div class="card border-0 shadow-sm rounded-4 mb-4">
