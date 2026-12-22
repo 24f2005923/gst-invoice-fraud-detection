@@ -87,7 +87,7 @@ def api_upload_csv():
     try:
         # 3. Read and validate structure
         try:
-            df_raw = pd.read_csv(temp_path)
+            pd.read_csv(temp_path, dtype={"hsn_code": str})
         except Exception as e:
             return jsonify({
                 "status": "error",
@@ -99,7 +99,12 @@ def api_upload_csv():
                 "status": "error",
                 "message": "The uploaded CSV file is empty. Please upload a file containing invoice data."
             }), 400
-
+        if len(df_raw) < 10:
+            return jsonify({
+                "status": "error",
+                "message": "Upload at least 10 invoices for anomaly detection."
+            }), 400
+          
         # Validate required columns
         missing_cols = [c for c in REQUIRED_CSV_COLUMNS if c not in df_raw.columns]
         if missing_cols:
