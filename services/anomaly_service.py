@@ -16,6 +16,8 @@ import numpy as np
 from sklearn.preprocessing import StandardScaler
 from sklearn.ensemble import IsolationForest
 from sklearn.neighbors import LocalOutlierFactor
+from scoring import calculate_risk
+
 
 from preprocessing.preprocess import (
     compute_consistency_features,
@@ -95,44 +97,10 @@ def run_anomaly_pipeline(df_raw: pd.DataFrame) -> pd.DataFrame:
     dom_idx = np.argmax(Z, axis=1)
     dom_feats = [feature_cols[i] for i in dom_idx]
 
-    # 5. Score Normalization (0 - 100)
-    if_min, if_max = if_scores.min(), if_scores.max()
-    norm_if = ((if_scores - if_min) / (if_max - if_min + 1e-6)) * 100.0
-
-    norm_lof = np.where(
-        lof_scores <= 1.0,
-        np.clip((lof_scores - 0.90) / 0.10 * 10.0, 0.0, 10.0),
-        np.where(
-            lof_scores <= 2.5,
-            10.0 + ((lof_scores - 1.0) / 1.5) * 70.0,
-            80.0 + np.clip((lof_scores - 2.5) / 5.0 * 20.0, 0.0, 20.0)
-        )
+    # 5-6. Score normalization and ensemble risk scoring
+    risk_score, risk_levels = calculate_risk(
+        if_scores, lof_scores, max_z, if_anom, lof_anom, z_anom
     )
-
-    norm_z = np.where(
-        max_z < 3.0,
-        (max_z / 3.0) * 35.0,
-        np.clip(50.0 + ((max_z - 3.0) / 7.0) * 50.0, 50.0, 100.0)
-    )
-
-    # 6. Ensemble Risk Scoring & Consensus Calibration
-    base_score = 0.40 * norm_if + 0.40 * norm_lof + 0.20 * norm_z
-    consensus = if_anom + lof_anom + z_anom
-
-    calibrated = base_score.copy()
-    calibrated = np.where(consensus == 3, np.maximum(calibrated, 75.0), calibrated)
-    calibrated = np.where(consensus == 2, np.maximum(calibrated, 55.0), calibrated)
-    calibrated = np.where(consensus == 0, np.minimum(calibrated, 35.0), calibrated)
-    risk_score = np.clip(calibrated, 0.0, 100.0).round(2)
-
-    risk_levels = []
-    for s in risk_score:
-        if s < 40.0:
-            risk_levels.append("Low Risk")
-        elif s < 70.0:
-            risk_levels.append("Medium Risk")
-        else:
-            risk_levels.append("High Risk")
 
     # 7. Audit Explanations & Anomaly Types
     explanations = []
