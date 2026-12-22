@@ -87,7 +87,7 @@ def api_upload_csv():
     try:
         # 3. Read and validate structure
         try:
-            pd.read_csv(temp_path, dtype={"hsn_code": str})
+            df_raw = pd.read_csv(temp_path, dtype={"hsn_code": str})
         except Exception as e:
             return jsonify({
                 "status": "error",
