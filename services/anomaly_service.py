@@ -50,7 +50,7 @@ def run_anomaly_pipeline(df_raw: pd.DataFrame) -> pd.DataFrame:
 
     # 1. Feature Engineering
     df_prep = compute_consistency_features(df)
-    df_prep = compute_date_features(df_prep)
+    df_prep = compute_date_features(df_prep, cutoff=pd.Timestamp.today().normalize())
     df_prep = compute_frequency_features(df_prep)
     df_prep = compute_duplicate_features(df_prep)
     feat_df, feature_cols = build_feature_matrix(df_prep)
