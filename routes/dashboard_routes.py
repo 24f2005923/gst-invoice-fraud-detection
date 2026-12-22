@@ -29,7 +29,6 @@ def login_view():
         password = request.form.get("password", "").strip()
 
         if username == Config.DEMO_USER and password == Config.DEMO_PASSWORD:
-            restore_default_dataset()
             session["logged_in"] = True
             session["user"] = username
             session["data_source"] = "default"
@@ -43,12 +42,15 @@ def login_view():
 
 @dashboard_bp.route("/logout")
 def logout_view():
-    """End demo session and restore the default dataset for the next login."""
-    restore_default_dataset()
     session.clear()
     flash("You have been signed out.", "info")
     return redirect(url_for("dashboard.login_view"))
-
+    
+@dashboard_bp.route("/reset-demo", methods=["POST"])
+def reset_demo():
+    restore_default_dataset()
+    session["data_source"] = "default"
+    return redirect(url_for("dashboard.dashboard_view"))
 
 @dashboard_bp.route("/dashboard")
 def dashboard_view():
