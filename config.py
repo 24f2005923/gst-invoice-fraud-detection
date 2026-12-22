@@ -5,6 +5,7 @@ Global configuration settings for the GST Fraud Detection Flask Application.
 """
 
 import os
+import secrets
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
