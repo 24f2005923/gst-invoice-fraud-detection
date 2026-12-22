@@ -47,26 +47,13 @@ import pandas as pd
 # ── Paths ─────────────────────────────────────────────────────────────────────
 BASE_DIR      = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR      = os.path.dirname(BASE_DIR)
+sys.path.insert(0, ROOT_DIR)
+from scoring import calculate_risk
 IF_PATH       = os.path.join(ROOT_DIR, "results", "isolation_forest_results.csv")
 LOF_PATH      = os.path.join(ROOT_DIR, "results", "lof_results.csv")
 Z_PATH        = os.path.join(ROOT_DIR, "results", "zscore_results.csv")
 FEAT_PATH     = os.path.join(ROOT_DIR, "data", "ml_features.csv")
 RESULTS_PATH  = os.path.join(ROOT_DIR, "results", "ensemble_results.csv")
-
-# ── Configurable Weights & Thresholds ─────────────────────────────────────────
-# Documented project design choice: Can be adjusted based on MSME compliance priorities
-WEIGHT_ISOLATION_FOREST = 0.40  # 40% weight to tree partitioning
-WEIGHT_LOF              = 0.40  # 40% weight to neighborhood density
-WEIGHT_ZSCORE           = 0.20  # 20% weight to parametric dispersion
-
-# Verify weights sum to 1.0
-assert abs((WEIGHT_ISOLATION_FOREST + WEIGHT_LOF + WEIGHT_ZSCORE) - 1.0) < 1e-6, "Weights must sum to 1.0"
-
-# Risk classification boundaries
-THRESHOLD_LOW_MAX    = 39.99
-THRESHOLD_MEDIUM_MAX = 69.99
-# High Risk is >= 70.0
-
 
 # =============================================================================
 def load_all_results():
@@ -106,105 +93,13 @@ def load_all_results():
     print(f"      Loaded and aligned {len(df):,} invoices across all 3 models.")
     return df
 
-
-# =============================================================================
-def normalize_scores(df: pd.DataFrame):
-    """
-    Normalize individual raw anomaly scores onto a consistent 0 to 100 scale:
-      - Isolation Forest: min-max normalization over empirical score distribution
-      - LOF: Inliers cluster around 1.0 (mapped to ~0-10); outliers >= 2.0 scaled to 70-100
-      - Z-Score: Inliers are |Z| < 3.0 (mapped to 0-35); |Z| >= 3.0 scaled into 50-100
-    """
-    print("[2/5] Normalizing model scores to 0-100 scale ...")
-
-    # 1. Isolation Forest normalization
-    # Scores range ~0.33 to 0.79. Min-max maps lowest (normal) to 0, highest (extreme anomaly) to 100.
-    if_min = df["isolation_score"].min()
-    if_max = df["isolation_score"].max()
-    norm_if = ((df["isolation_score"] - if_min) / (if_max - if_min)) * 100.0
-
-    # 2. LOF normalization
-    # Normal points have LOF ≈ 1.0 (range 0.94 - 1.20).
-    # Outliers start at LOF > 1.2 and can reach 27.0.
-    # We apply robust piecewise scaling:
-    #   LOF <= 1.0 -> 0 to 10
-    #   LOF between 1.0 and 2.5 -> scales linearly from 10 to 80
-    #   LOF > 2.5 -> scales from 80 to 100 (capped at 100)
-    lof = df["lof_score"].values
-    norm_lof = np.where(
-        lof <= 1.0,
-        np.clip((lof - 0.90) / 0.10 * 10.0, 0.0, 10.0),
-        np.where(
-            lof <= 2.5,
-            10.0 + ((lof - 1.0) / 1.5) * 70.0,
-            80.0 + np.clip((lof - 2.5) / 5.0 * 20.0, 0.0, 20.0)
-        )
-    )
-
-    # 3. Z-Score normalization
-    # |Z| < 3.0 is statistically normal (mapped to 0 - 35).
-    # |Z| = 3.0 is threshold (mapped to 50).
-    # |Z| >= 6.0 is extreme tail (mapped to 80 - 100).
-    z = df["max_abs_zscore"].values
-    norm_z = np.where(
-        z < 3.0,
-        (z / 3.0) * 35.0,
-        np.clip(50.0 + ((z - 3.0) / 7.0) * 50.0, 50.0, 100.0)
-    )
-
-    df["norm_if"]    = np.round(norm_if, 2)
-    df["norm_lof"]   = np.round(norm_lof, 2)
-    df["norm_z"]     = np.round(norm_z, 2)
-
-    print("      Score normalization completed.")
-    return df
-
-
 # =============================================================================
 def compute_ensemble_risk(df: pd.DataFrame):
-    """
-    Calculate the combined risk score (0 to 100) using transparent weights
-    and multi-model consensus calibration.
-    """
-    print("[3/5] Calculating weighted ensemble risk score (40% IF, 40% LOF, 20% Z-Score) ...")
-
-    # Base weighted sum of normalized scores
-    base_score = (
-        WEIGHT_ISOLATION_FOREST * df["norm_if"] +
-        WEIGHT_LOF              * df["norm_lof"] +
-        WEIGHT_ZSCORE           * df["norm_z"]
+    print("[3/5] Calculating ensemble risk score ...")
+    df["risk_score"], df["risk_level"] = calculate_risk(
+        df["isolation_score"], df["lof_score"], df["max_abs_zscore"],
+        df["isolation_anomaly"], df["lof_anomaly"], df["zscore_anomaly"],
     )
-
-    # Consensus count: How many of the 3 models flagged an anomaly?
-    consensus_count = (
-        df["isolation_anomaly"].astype(int) +
-        df["lof_anomaly"].astype(int) +
-        df["zscore_anomaly"].astype(int)
-    )
-
-    # Consensus adjustment:
-    # - If all 3 models flag an anomaly: strong consensus, guaranteed High Risk (boosted to >= 75)
-    # - If 2 models flag an anomaly: moderate consensus, boosted to at least 55-70
-    # - If 0 models flag an anomaly: capped below 35 to prevent false alarms
-    calibrated_score = base_score.copy()
-    calibrated_score = np.where(consensus_count == 3, np.maximum(calibrated_score, 75.0), calibrated_score)
-    calibrated_score = np.where(consensus_count == 2, np.maximum(calibrated_score, 55.0), calibrated_score)
-    calibrated_score = np.where(consensus_count == 0, np.minimum(calibrated_score, 35.0), calibrated_score)
-
-    # Ensure strictly bounded within [0.0, 100.0]
-    final_score = np.clip(calibrated_score, 0.0, 100.0).round(2)
-    df["risk_score"] = final_score
-
-    # Assign Risk Level: Low (0-39), Medium (40-69), High (70-100)
-    conditions = [
-        (df["risk_score"] <= THRESHOLD_LOW_MAX),
-        (df["risk_score"] >= 40.0) & (df["risk_score"] <= THRESHOLD_MEDIUM_MAX),
-        (df["risk_score"] >= 70.0)
-    ]
-    choices = ["Low Risk", "Medium Risk", "High Risk"]
-    df["risk_level"] = np.select(conditions, choices, default="Low Risk")
-
-    print(f"      Ensemble scoring complete.")
     return df
 
 
@@ -360,7 +255,6 @@ def main():
     print("=" * 70)
 
     df = load_all_results()
-    df = normalize_scores(df)
     df = compute_ensemble_risk(df)
     df = generate_explanations(df)
     out_df = save_ensemble_results(df)
